@@ -49,13 +49,19 @@ def _require_complete_tasks(df: pd.DataFrame) -> None:
 
 
 def select_baseline_train(df: pd.DataFrame) -> pd.DataFrame:
+    return _select_baseline_split(df, BASELINE_TRAIN)
+
+
+def _select_baseline_split(df: pd.DataFrame, split: str) -> pd.DataFrame:
+    if split not in {"train", "val"}:
+        raise ValueError(f"unknown baseline split {split}")
     if "baseline_split" not in df.columns:
         raise ValueError("baseline_split missing")
-    out = df.loc[df["baseline_split"] == BASELINE_TRAIN].copy()
+    out = df.loc[df["baseline_split"] == split].copy()
     if out.empty:
-        raise ValueError("no baseline train rows")
-    if (out["baseline_split"] != BASELINE_TRAIN).any():
-        raise ValueError("validation rows leaked into baseline train")
+        raise ValueError(f"no baseline {split} rows")
+    if (out["baseline_split"] != split).any():
+        raise ValueError(f"rows outside the {split} split leaked into the matrix")
     return out
 
 
@@ -137,16 +143,16 @@ def build_task1_baseline_train() -> pd.DataFrame:
     return fuse_egemaps_by_subject(train_df)
 
 
-def build_egemaps_ddk_vsa_train() -> pd.DataFrame:
+def build_egemaps_ddk_vsa_split(split: str) -> pd.DataFrame:
     egemaps_long = load_egemaps_task1_train()
     rhythm_long = load_rhythm_task1_train()
-    egemaps_train = select_baseline_train(egemaps_long)
-    rhythm_train = select_baseline_train(rhythm_long)
-    _log_split(egemaps_long, egemaps_train, "eGeMAPS")
-    _log_split(rhythm_long, rhythm_train, "rhythm")
+    egemaps_part = _select_baseline_split(egemaps_long, split)
+    rhythm_part = _select_baseline_split(rhythm_long, split)
+    _log_split(egemaps_long, egemaps_part, "eGeMAPS")
+    _log_split(rhythm_long, rhythm_part, "rhythm")
 
-    egemaps = fuse_egemaps_by_subject(egemaps_train)
-    rhythm = fuse_rhythm_by_subject(rhythm_train)
+    egemaps = fuse_egemaps_by_subject(egemaps_part)
+    rhythm = fuse_rhythm_by_subject(rhythm_part)
     rhythm_feats = _wide_feature_cols(rhythm)
     out = egemaps.merge(rhythm[["ID"] + rhythm_feats], on="ID", how="inner")
     if len(out) != len(egemaps) or len(out) != len(rhythm):
@@ -155,11 +161,15 @@ def build_egemaps_ddk_vsa_train() -> pd.DataFrame:
             f"rhythm={len(rhythm)}, merged={len(out)}"
         )
     feat_wide = _wide_feature_cols(out)
-    logger.info("Training split - fused eGeMAPS + DDK + VSA")
+    logger.info("Split %s - fused eGeMAPS + DDK + VSA", split)
     logger.info("Subjects: %s", len(out))
     logger.info("Feature columns: %s", len(feat_wide))
     logger.info("Class counts: %s", out["Class"].value_counts().sort_index().to_dict())
     return out
+
+
+def build_egemaps_ddk_vsa_train() -> pd.DataFrame:
+    return build_egemaps_ddk_vsa_split(BASELINE_TRAIN)
 
 
 def save_matrix(df: pd.DataFrame, name: str = "fused_egemaps_task1_baseline_train"):
